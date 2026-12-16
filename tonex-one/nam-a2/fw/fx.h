@@ -97,14 +97,17 @@ typedef struct {
 #define MTAP_MAGIC       0x4Du  /* 'M' */
 #define MTAP_BLOCK_NONE  0x7Fu  /* unit not in use */
 #define MTAP_FLAG_FREE   0x01u  /* tap times in ms (Free) instead of shares of Time (Sync) */
+#define MTAP_FLAG_LOUD   0x02u  /* Loud taps: level 127 = MTAP_LEVEL_LOUD, and Feedback alone sets the
+                                 * repeats (see mtap_compute); without it a unit plays as before */
 #define MTAP_SYNC_ONE    8192u  /* Sync: time14 / 8192 = share of Time (0 .. 2.0; 8192 = 100 %) */
 #define MTAP_FREE_MS_MAX 2000.0f /* Free: time14 * 2000 / 16383 ms */
 #define MTAP_LEVEL_MAX   0.6f    /* tap gain at level 127 (the original taps sit at 0.58 / 0.60) */
+#define MTAP_LEVEL_LOUD  2.0f    /* tap gain at level 127 with MTAP_FLAG_LOUD: a centred tap as loud as dry */
 typedef struct {
     uint8_t time_hi, time_lo; /* 14-bit time (7 + 7 bits), see MTAP_SYNC_ONE / MTAP_FREE_MS_MAX */
     uint8_t fb_cc;            /* 0..127: share of the block's Feedback this tap sends back (127 = all) */
     uint8_t pan_cc;           /* 0 = left, 64 = centre, 127 = right */
-    uint8_t lvl_cc;           /* 0..127 -> 0 .. MTAP_LEVEL_MAX */
+    uint8_t lvl_cc;           /* 0..127 -> 0 .. MTAP_LEVEL_MAX (MTAP_LEVEL_LOUD with MTAP_FLAG_LOUD) */
 } mtap_tap_t; /* 5 B */
 typedef struct {
     uint8_t    block;  /* FX block (FX_GATE..) this unit belongs to, or MTAP_BLOCK_NONE */

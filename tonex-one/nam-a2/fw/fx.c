@@ -616,6 +616,7 @@ typedef struct {
     float   gl[MTAP_TAPS], gr[MTAP_TAPS];
     float   fl[MTAP_TAPS];       /* share of the Feedback each tap sends back */
     float   fb_max;              /* Feedback ceiling that keeps the loop gain at or under 0.97 */
+    float   fb_k;                /* feedback path gain: 1, or for loud taps 1 / the louder side's level sum */
     mtap_unit_t src;             /* the settings the fields above were worked out from */
 } mtap_rt_t;
 static mtap_rt_t g_mtap[FX_TIME_INSTANCES]; /* kept across dly_layout_reset: set by dsp.c per preset */
@@ -657,13 +658,14 @@ const mtap_unit_t *mtap_find(const mtap_cfg_t *c, uint8_t block) {
 COLD_TEXT static void mtap_compute(mtap_rt_t *M, const mtap_unit_t *u) {
     M->src = *u;
     M->free = (u->flags & MTAP_FLAG_FREE) ? 1u : 0u;
-    float sl = 0.0f, sr = 0.0f;
+    float sl = 0.0f, sr = 0.0f, gsl = 0.0f, gsr = 0.0f;
     M->uniform_fb = 1u;
     for (uint32_t t = 0; t < MTAP_TAPS; t++) {
         const mtap_tap_t *tp = &u->tap[t];
         float v = (float)((((uint32_t)tp->time_hi & 0x7Fu) << 7) | ((uint32_t)tp->time_lo & 0x7Fu));
         M->t[t] = M->free ? v * (MTAP_FREE_MS_MAX * 48.0f / 16383.0f) : v * (1.0f / (float)MTAP_SYNC_ONE);
-        float g = (float)(tp->lvl_cc & 0x7Fu) * (MTAP_LEVEL_MAX / 127.0f);
+        float top = (u->flags & MTAP_FLAG_LOUD) ? MTAP_LEVEL_LOUD : MTAP_LEVEL_MAX;
+        float g = (float)(tp->lvl_cc & 0x7Fu) * (top / 127.0f);
         float pan = (float)(tp->pan_cc & 0x7Fu) * (1.0f / 127.0f);
         M->gl[t] = g * (1.0f - pan);
         M->gr[t] = g * pan;
@@ -671,8 +673,16 @@ COLD_TEXT static void mtap_compute(mtap_rt_t *M, const mtap_unit_t *u) {
         if ((tp->fb_cc & 0x7Fu) != (u->tap[0].fb_cc & 0x7Fu)) M->uniform_fb = 0u;
         sl += M->gl[t] * M->fl[t];
         sr += M->gr[t] * M->fl[t];
+        gsl += M->gl[t];
+        gsr += M->gr[t];
     }
-    float smax = (sl > sr) ? sl : sr;
+    /* Loud taps: Level sets only how loud a tap plays. What goes back is the taps' mix scaled to
+     * unity, so Feedback alone sets how much of each repeat comes round again (taps at 100 % send
+     * Feedback itself), and the whole Feedback travel works whatever the levels. */
+    float gmax = (gsl > gsr) ? gsl : gsr;
+    M->fb_k = ((u->flags & MTAP_FLAG_LOUD) && gmax > 1e-6f)
+            ? (1.0f / gmax) : 1.0f;
+    float smax = ((sl > sr) ? sl : sr) * M->fb_k;
     M->fb_max = (smax > 1e-6f) ? (0.97f / smax) : 1.0f;
     M->custom = 1u;
 }
@@ -2355,7 +2365,7 @@ void fx_process_delay_trails(int inst, float l[48], float r[48], const fx_block_
     float in_pk = 0.0f, wet_pk = 0.0f;
     /* 4-Tap with its own taps: the taps' feedback shares, and a second filter path when they differ */
     const int split_fb  = mt_custom && !M->uniform_fb;
-    const float fb_share = mt_custom ? M->fl[0] : 1.0f;
+    const float fb_share = mt_custom ? M->fl[0] * M->fb_k : 1.0f;
     if (mt_custom && fb_tgt > M->fb_max) fb_tgt = M->fb_max;
     float fsum_l = 0.0f, fsum_r = 0.0f;
     float flp_l = D->flp_l, flp_r = D->flp_r;
@@ -2379,8 +2389,8 @@ void fx_process_delay_trails(int inst, float l[48], float r[48], const fx_block_
             int k = mt_cnt++;
             mt_gl[k]  = gl;
             mt_gr[k]  = gr;
-            mt_fgl[k] = split_fb ? (gl * M->fl[t]) : 0.0f;
-            mt_fgr[k] = split_fb ? (gr * M->fl[t]) : 0.0f;
+            mt_fgl[k] = split_fb ? (gl * M->fl[t] * M->fb_k) : 0.0f;
+            mt_fgr[k] = split_fb ? (gr * M->fl[t] * M->fb_k) : 0.0f;
             if (mt_mod) {
                 uint32_t tph0 = mph + ((uint32_t)t << 30);
                 uint32_t tph1 = tph0 + (48u * 58000u);

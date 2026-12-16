@@ -2191,7 +2191,7 @@ COLD_TEXT void dsp_set_mtap(int slot_or_live, uint8_t unit, const mtap_unit_t *u
     if (unit >= FX_TIME_INSTANCES || !u) return;
     mtap_unit_t c = *u;
     c.block &= 0x7Fu;
-    c.flags &= MTAP_FLAG_FREE;
+    c.flags &= MTAP_FLAG_FREE | MTAP_FLAG_LOUD;
     for (uint32_t t = 0; t < MTAP_TAPS; t++) {
         c.tap[t].time_hi &= 0x7Fu; c.tap[t].time_lo &= 0x7Fu;
         c.tap[t].fb_cc &= 0x7Fu; c.tap[t].pan_cc &= 0x7Fu; c.tap[t].lvl_cc &= 0x7Fu;

@@ -2180,7 +2180,7 @@ COLD_TEXT static void proto_send_hello_reply(uint8_t wire_role) {
     h.fw_patch    = FW_VERSION_PATCH;
     h.active_slot = dsp_state()->active_slot;
     h.features    = (uint16_t)(PROTO_FEAT_TUNER | PROTO_FEAT_METERS | PROTO_FEAT_NAMES | PROTO_FEAT_BLOCKS |
-                               PROTO_FEAT_CHAIN | PROTO_FEAT_SLOTS_150 | (looper_ready() ? PROTO_FEAT_LOOPER : 0u));
+                               PROTO_FEAT_CHAIN | PROTO_FEAT_SLOTS_150 | PROTO_FEAT_BEAT | (looper_ready() ? PROTO_FEAT_LOOPER : 0u));
     h.installed   = g_booted_from_flash;
     uint8_t msg[PROTO_HELLO_REPLY_LEN];
     usb_midi_send_sysex(msg, proto_hello_reply_msg(msg, &h));
@@ -3349,11 +3349,22 @@ COLD_TEXT static void handle_sysex_cmd(uint8_t cmd, const uint8_t *p, int plen) 
     } else if (cmd == 0x4Fu && plen >= 1) {
         /* TEMPO (v1.3.52): 00 <bpm_x10 hi7 lo7> set the BPM | 01 a tap | 02 <slot|0x7F> <block> <div>
          * a block's beat division (tempo.h) | 03 <slot|0x7F> <div[14]> every block's; the editor gets
-         * the 0x73 dump with the new tempo */
+         * the 0x73 dump with the new tempo
+         * 04 <what> [<bpm_x10 hi7 lo7>] (PROTO_FEAT_BEAT): 1 = the one is now, 2 = forget it, 0 = neither;
+         * and play at this BPM without storing it, for a controller that sends each song's */
         uint8_t op = p[0] & 0x7Fu;
         if (op == 0u && plen >= 3) {
             dsp_set_bpm((uint16_t)(((uint16_t)(p[1] & 0x7Fu) << 7) | (p[2] & 0x7Fu)));
             tempo_bpm_changed();
+        } else if (op == 4u && plen >= 2) {
+            if (p[1] == 1u) { fx_beat_one(); pedal_ui_flash_all(10u); }
+            else if (p[1] == 2u) fx_beat_free();
+            uint16_t was = dsp_state()->bpm_x10;
+            if (plen >= 4) dsp_set_bpm((uint16_t)(((uint16_t)(p[2] & 0x7Fu) << 7) | (p[3] & 0x7Fu)));
+            if (was != dsp_state()->bpm_x10) {
+                (void)dsp_tempo_apply();
+                send_fx_state_reply();
+            }
         } else if (op == 1u) {
             tempo_tap_now();
         } else if (op == 2u && plen >= 4) {

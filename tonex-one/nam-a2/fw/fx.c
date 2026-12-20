@@ -2,6 +2,7 @@
 #include "fx_v16.h"
 #include "sw_fade.h"
 #include "fx_curves.h"
+#include "tempo.h"
 #include "acoustic.h"
 #include "feedback.h"
 #include "dyneq.h"
@@ -366,6 +367,22 @@ void fx_set_time_fx_level(float g) {
     if (g < 1e-3f) g = 1e-3f;
     g_time_lvl     = (g >= g_time_lvl) ? g : g + (g_time_lvl - g) * 0.99933f; /* per 1 ms block */
     g_time_lvl_inv = 1.0f / g_time_lvl;
+}
+
+volatile uint32_t g_beat_phase, g_beat_inc;
+volatile uint8_t  g_beat_held;
+uint8_t g_fx_beat_cycles[FX_ASSIGNABLE_SLOTS];
+
+COLD_TEXT void fx_beat_one(void) { g_beat_phase = 0u; g_beat_held = 1u; }
+COLD_TEXT void fx_beat_free(void) { g_beat_held = 0u; }
+
+/* Step per sample of an LFO that follows the tempo. Once a block, from SDRAM: OCRAM is full.
+ * trem_ph: a tremolo's phase, put on the beat once the one is known; NULL for the others, whose delay
+ * lines and filters would click at the jump. */
+COLD_TEXT static uint32_t beat_lfo(int slot_idx, uint32_t *trem_ph) {
+    uint32_t cycles = g_fx_beat_cycles[slot_idx];
+    if (trem_ph && g_beat_held) *trem_ph = g_beat_phase * cycles + beat_clock_trem_offset(g_fx_ext_p[slot_idx][0]);
+    return g_beat_inc * cycles / 48u;
 }
 
 void fx_begin_block(void) {
@@ -2262,8 +2279,8 @@ __attribute__((section(".itcm")))
 void fx_process_mod(int slot_idx, float l[48], float r[48], const fx_block_t *b) {
     fx_slot_state_t *st = slot_st(slot_idx);
     uint8_t mode  = fx_sub_model(b->model);
-    float rate_hz = fx_curve_mod_hz(mode, b->p[0]);
-    uint32_t dph  = (uint32_t)(rate_hz * 89478.485f);
+    uint32_t dph  = (uint32_t)(fx_curve_mod_hz(mode, b->p[0]) * 89478.485f);
+    if (g_fx_beat_cycles[slot_idx]) dph = beat_lfo(slot_idx, NULL);
     float depth   = (float)b->p[1] * (1.0f / 127.0f);
     float mix     = (float)b->p[2] * (1.0f / 127.0f);
     float p3      = (float)b->p[3] * (1.0f / 127.0f);
@@ -2389,13 +2406,13 @@ __attribute__((section(".itcm")))
 void fx_process_mod2(int slot_idx, float l[48], float r[48], const fx_block_t *b) {
     fx_slot_state_t *st = slot_st(slot_idx);
     uint8_t mode  = fx_sub_model(b->model);
-    float rate_hz = fx_curve_mod2_lfo_hz(mode, b->p[0]);
-    uint32_t dph  = (uint32_t)(rate_hz * 89478.485f);
+    uint32_t dph  = (uint32_t)(fx_curve_mod2_hz(mode, b->p[0]) * 89478.485f);
     float depth   = (float)b->p[1] * (1.0f / 127.0f);
     float mix     = (float)b->p[2] * (1.0f / 127.0f);
     float p3      = (float)b->p[3] * (1.0f / 127.0f);
 
     uint32_t ph = st->mod2_phase;
+    if (g_fx_beat_cycles[slot_idx]) dph = beat_lfo(slot_idx, (mode == 3u || mode == 4u) ? &ph : NULL);
 
     if (mode <= 2u) {
         /* 0: 4-Stage Phaser, 1: 8-Stage Deep Phaser, 2: Uni-Vibe (asymmetric optical stages!) */
@@ -2479,8 +2496,7 @@ void fx_process_mod2(int slot_idx, float l[48], float r[48], const fx_block_t *b
         if (g_rotary_pool_idx < 1u) g_rotary_pool_idx++;
         uint32_t wr = st->mod2_wr;
         uint32_t ph2 = st->mod2_phase2;
-        uint32_t dph_horn = (uint32_t)(fx_curve_rotary_horn_hz(b->p[0]) * 89478.485f);
-        uint32_t dph_drum = (uint32_t)(dph_horn * 0.72f);
+        uint32_t dph_drum = (uint32_t)(dph * 0.72f);
         float lpl = st->htrem_lp_l, lpr = st->htrem_lp_r;
         for (int i = 0; i < 48; i++) {
             float sl = lfo_sin_approx(ph);
@@ -2509,7 +2525,7 @@ void fx_process_mod2(int slot_idx, float l[48], float r[48], const fx_block_t *b
 
             l[i] = l[i] * (1.0f - mix) + (horn_l + drum_l) * mix;
             r[i] = r[i] * (1.0f - mix) + (horn_r + drum_r) * mix;
-            wr++; ph += dph_horn; ph2 += dph_drum;
+            wr++; ph += dph; ph2 += dph_drum;
         }
         st->mod2_wr = wr;
         st->mod2_phase2 = ph2;

@@ -63,6 +63,8 @@ pub const FEATURE_PRESET_NAMES: u16 = 1 << 3;
 pub const FEATURE_BLOCKS: u16 = 1 << 4;
 pub const FEATURE_CHAIN: u16 = 1 << 5;
 pub const FEATURE_SLOTS_150: u16 = 1 << 6;
+/// Tempo-following LFOs run on the beat clock, and `0x4F 04` sets the one.
+pub const FEATURE_BEAT: u16 = 1 << 7;
 
 /// Maximum entries returned in one `PRESETS_PAGE` (`0x0F`) reply.
 pub const PRESETS_PAGE_MAX: usize = 16;

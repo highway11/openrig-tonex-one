@@ -481,6 +481,12 @@ host  F0 7D 4E 32 29 05 F7                                                SUBSCR
   slots `>= 127` use the stateless `0x6A <lo7> <hi7>` envelope (editor role required) on send and append trailing
   `<slot_hi7>` on reply (`0x7F` unwrapped = live preset; `0x7F` with `hi7 = 0` = stored slot 127).
 
+- (next release, still 1.0): feature bit 7 (`0x80`, `PROTO_FEAT_BEAT`): a Mod or Mod 2 that follows the tempo runs at
+  exactly its beat division instead of the nearest Rate step, and `0x4F 04 <what> [<bpm_x10 hi7> <lo7>]` (editor role)
+  sets where the beat is. `what` 1 = the one is now: tremolos and the Pattern Slicer that follow the tempo start
+  there, at their loudest, and stay on it through preset changes; 2 = forget it; 0 = neither. With a BPM, the pedal
+  plays at it without storing it. Answered with the live dump (`0x73`) only when the BPM changed.
+
 ## 5. v1.6 Multiplexed Channel (`0x6B` -> `0x53`)
 
 All messages use the standard header `F0 7D 4E 32 6B <sub> ... F7` and reply with

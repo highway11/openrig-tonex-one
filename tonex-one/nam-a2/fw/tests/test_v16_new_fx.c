@@ -14,6 +14,10 @@
 static uint8_t g_mock_sdram[4u * 1024u * 1024u];
 static size_t  g_mock_off = 0u;
 
+volatile uint32_t g_beat_phase, g_beat_inc; /* fx.c */
+volatile uint8_t  g_beat_held;
+uint8_t g_fx_beat_cycles[FX_ASSIGNABLE_SLOTS];
+
 int sdram_ok(void) { return 1; }
 
 void *sdram_alloc(size_t bytes) {

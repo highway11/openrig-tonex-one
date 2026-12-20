@@ -131,4 +131,37 @@ static inline uint8_t tempo_block_p0(uint8_t kind, uint8_t sub, int sdram, uint8
     return tempo_p0_for(kind, sub, sdram, target);
 }
 
+/* ---- The beat clock ----
+ * p0 has 128 steps, so a Rate that follows the tempo lands up to about 1 % off it (1/8 at 113 BPM on
+ * a tremolo: 113.6) and runs away from a band playing at that tempo. So an LFO on a division doesn't
+ * take its speed from p0 but from one clock, which counts quarter notes in the audio block: 32 bits
+ * that wrap every 24 of them, a whole number of cycles (and of the Pattern Slicer's 4-beat patterns)
+ * for every division. */
+#define BEAT_CLOCK_QUARTERS 24u
+
+/* What the clock advances by in a 1 ms audio block: bpm_x10 * 2^32 / (600000 * 24), within 5 ppm. */
+static inline uint32_t beat_clock_inc(uint16_t bpm_x10) {
+    return (uint32_t)(((uint64_t)tempo_clamp_x10(bpm_x10) * 19546873u + 32768u) >> 16);
+}
+
+/* LFO cycles in one turn of the clock; 0 = not on the tempo. */
+static inline uint8_t beat_clock_cycles(uint8_t div) {
+    switch (div) {
+    case TEMPO_QUARTER:   return 24u;
+    case TEMPO_DOTTED8:   return 32u;
+    case TEMPO_EIGHTH:    return 48u;
+    case TEMPO_TRIPLET8:  return 72u;
+    case TEMPO_HALF:      return 12u;
+    case TEMPO_SIXTEENTH: return 96u;
+    default:              return 0u;
+    }
+}
+
+/* Where a tremolo's cycle is when the beat falls (32-bit phase): at its loudest. A square opens at 0,
+ * sine and triangle peak a quarter cycle in (trem_shape_val), and the shapes between lie between. */
+static inline uint32_t beat_clock_trem_offset(uint8_t shape_cc) {
+    if (shape_cc <= 64u) return 0x40000000u;
+    return (uint32_t)(127u - (shape_cc & 0x7Fu)) * (0x40000000u / 63u);
+}
+
 #endif /* TEMPO_H */

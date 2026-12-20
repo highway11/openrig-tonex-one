@@ -264,6 +264,14 @@ float fx_pitch_voice_step(const int16_t *buf, uint32_t mask, uint32_t wr,
                           fx_pitch_voice_t *v, float win_len, float ratio);
 
 void fx_init(void);
+/* Tempo-following LFOs (tempo.h, "The beat clock"). dsp_tempo_apply keeps the first two up to date. */
+extern volatile uint32_t g_beat_phase, g_beat_inc; /* the clock, and what it gains per audio block */
+extern volatile uint8_t  g_beat_held;              /* 1 = tremolos and the slicer stay on "the one" */
+extern uint8_t g_fx_beat_cycles[FX_ASSIGNABLE_SLOTS]; /* beat_clock_cycles of the slot's block */
+static inline void fx_beat_tick(void) { g_beat_phase += g_beat_inc; } /* every audio block, whatever plays */
+COLD_TEXT void fx_beat_one(void);  /* the one is now: tremolos and slicers start there and stay on it */
+COLD_TEXT void fx_beat_free(void); /* forget it: they start when their preset does, as always */
+
 void fx_reset_state(void);
 /* fx_reset_state in steps, for preset switches: each call clears at most `max_bytes` (or, last,
  * resets the small state) and returns 1 once everything fx_reset_state does is done. Nothing may

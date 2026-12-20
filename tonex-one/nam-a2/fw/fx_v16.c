@@ -802,8 +802,12 @@ COLD_TEXT void fx_v16_process_slicer(int sidx, float l[48], float r[48], const f
     float env_c = v16_coef_ms(sm_ms);
     /* 16 steps per 4 quarter-note beats: at hz=2.0 (120 BPM quarter), 1 bar = 2.0 s (8 steps/s) */
     float step_inc = hz * 0.25f * V16_INV_SR;
-
     float ph = st->phase;
+    const uint32_t cycles = g_fx_beat_cycles[sidx];
+    if (cycles) { /* on the tempo (tempo.h, "The beat clock") */
+        step_inc = (float)(g_beat_inc * cycles / 4u) * (1.0f / (4294967296.0f * 48.0f));
+        if (g_beat_held) ph = (float)((g_beat_phase * (cycles / 4u)) >> 8) * (1.0f / 16777216.0f);
+    }
     float el = v16_san(st->env_l);
     float er = v16_san(st->env_r);
     for (int i = 0; i < 48; i++) {

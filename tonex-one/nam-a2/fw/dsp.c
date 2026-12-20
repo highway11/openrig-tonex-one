@@ -2757,12 +2757,17 @@ COLD_TEXT static uint8_t tempo_kind(uint8_t cat, uint8_t sub) {
 COLD_TEXT int dsp_tempo_apply(void) {
     int changed = 0;
     const int sdram = fx_delay_sdram_ready();
+    g_beat_inc = beat_clock_inc(g_dsp.bpm_x10);
     for (uint8_t b = 0; b < FX_NUM_BLOCKS; b++) {
         uint8_t div = g_dsp.tempo.div[b];
-        if (div == TEMPO_FREE) continue;
         uint8_t model = g_dsp.fx[b].model;
         uint8_t sub = fx_sub_model(model);
         uint8_t kind = tempo_kind(fx_effective_cat(b, model), sub);
+        int sidx = fx_slot_index(b);
+        if (sidx >= 0) { /* its LFO runs on the beat clock itself: p0 is only the nearest step */
+            g_fx_beat_cycles[sidx] = (kind == TEMPO_KIND_MOD || kind == TEMPO_KIND_MOD2) ? beat_clock_cycles(div) : 0u;
+        }
+        if (div == TEMPO_FREE) continue;
         if (kind == TEMPO_KIND_NONE) continue; /* the slot holds another effect now: nothing to follow */
         uint8_t p0 = tempo_block_p0(kind, sub, sdram, div, g_dsp.bpm_x10);
         if (g_dsp.fx[b].p[0] != p0) { g_dsp.fx[b].p[0] = p0; changed = 1; }
@@ -4290,6 +4295,7 @@ COLD_TEXT void dsp_usb_out_events_clear(void) {
 void dsp_process_hw_block(const float hw_l[DSP_BLOCK_SIZE], const float hw_r[DSP_BLOCK_SIZE],
                           float out_l[DSP_BLOCK_SIZE], float out_r[DSP_BLOCK_SIZE]) {
     g_hw_clock_seen = 1;
+    fx_beat_tick();
     float in_blk[DSP_BLOCK_SIZE];
     float usb_l_blk[DSP_BLOCK_SIZE];
     float usb_r_blk[DSP_BLOCK_SIZE];
